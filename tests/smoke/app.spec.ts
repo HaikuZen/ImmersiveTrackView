@@ -44,12 +44,23 @@ test("loads a GPX file, flies over it and plays it from the street", async ({ pa
   expect((await state(page)).isPlaying).toBe(true);
   expect((await state(page)).distance).toBeGreaterThan(zoomed.distance);
 
-  // A drag takes the camera: the player pauses and offers to play from there.
+  // A drag peeks away from the track: the route plays on.
   await page.mouse.move(640, 300);
   await page.mouse.down();
   await page.mouse.move(420, 300, { steps: 8 });
   await page.mouse.up();
+  const peeked = await state(page);
+  await page.waitForTimeout(1000);
+  expect((await state(page)).isPlaying).toBe(true);
+  expect((await state(page)).distance).toBeGreaterThan(peeked.distance);
+
+  // Paused, a drag leaves the camera to the user, who can play on from there.
+  await page.click("#play");
   await expect.poll(async () => (await state(page)).isPlaying).toBe(false);
+  await page.mouse.move(640, 300);
+  await page.mouse.down();
+  await page.mouse.move(420, 300, { steps: 8 });
+  await page.mouse.up();
   await expect(page.locator("#from-here")).toBeVisible();
 
   expect(errors).toEqual([]);
