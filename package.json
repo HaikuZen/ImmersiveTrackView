@@ -1,0 +1,25 @@
+{
+  "name": "immersive-track-view",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Load a GPX track and travel it on a 3D map, from a bird's-eye view down to street level.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:network": "vite --config vite.network.config.ts",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@artembobkin/immersive-map": "^0.2.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.10",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^4.1.12"
+  }
+}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ImmersiveTrackView</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #9ec4e4; font: 14px/1.4 system-ui, sans-serif; }
+      #map { position: fixed; inset: 0; }
+      #hud {
+        position: fixed; top: 12px; left: 12px; padding: 8px 12px; border-radius: 10px;
+        color: #f2f2f2; background: rgb(20 22 28 / 0.78); backdrop-filter: blur(8px);
+        pointer-events: none; white-space: pre; font: 12px/1.5 ui-monospace, monospace;
+      }
+      #error { position: fixed; inset: 0; display: none; place-items: center; padding: 24px; text-align: center; background: #f4f4f4; color: #222; }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <div id="hud">starting…</div>
+    <div id="error"></div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
