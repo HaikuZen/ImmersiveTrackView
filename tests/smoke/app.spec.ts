@@ -35,6 +35,15 @@ test("loads a GPX file, flies over it and plays it from the street", async ({ pa
   expect(second.isPlaying).toBe(true);
   expect(second.distance).toBeGreaterThan(first);
 
+  // Zooming looks around: the route plays on, at the user's zoom.
+  await page.mouse.move(640, 300);
+  await page.mouse.wheel(0, -150);
+  await expect.poll(async () => (await state(page)).zoom).toBeGreaterThan(17.3);
+  const zoomed = await state(page);
+  await page.waitForTimeout(1000);
+  expect((await state(page)).isPlaying).toBe(true);
+  expect((await state(page)).distance).toBeGreaterThan(zoomed.distance);
+
   // A drag takes the camera: the player pauses and offers to play from there.
   await page.mouse.move(640, 300);
   await page.mouse.down();

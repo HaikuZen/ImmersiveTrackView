@@ -10,7 +10,7 @@ The GPX file never leaves the browser.
 - **See it whole:** the track drawn on the map, with pins at the start, the end and the waypoints, from a bird's-eye view that flies in over the relief.
 - **Play it:** the camera follows the track from just above the street (Chase) or from above with north up (Overhead). A file with times plays at its recorded pace, 30× to 300×; any track can also play at a fixed ground speed.
 - **The elevation profile** shows where the player is. Hover it to see the place on the map; click or drag it to go there.
-- **Explore:** touching the map pauses the player and leaves you the camera. "Play from here" carries on from the track's point nearest the middle of the screen. A tap on the track goes there.
+- **Explore:** while it plays, turn, tilt and zoom to look around (two fingers, the right mouse button or Alt, the wheel): the camera keeps your framing and moves on along the track, until you pick Chase or Overhead again. Dragging the map away pauses it and leaves you the camera; "Play from here" carries on from the track's point nearest the middle of the screen. A tap on the track goes there.
 - **Night** switches to the map's night style.
 - **Record** plays the route from the marker and saves a video of the map, MP4 where the browser writes it and WebM otherwise. The map's credit line is drawn into the video, as the data's licences ask.
 - The last file opened is kept in the browser, to **reopen** it with one press.

@@ -50,6 +50,10 @@ const TURN_HALF_LIFE = 0.5;
 const VIEW_HALF_LIFE = 0.25;
 /** A frame longer than this, in seconds (a background tab), moves no further than this. */
 const MAXIMUM_FRAME_TIME = 0.1;
+/** How far one pointer moves, in CSS pixels, before its drag is a pan that takes the camera away. */
+const PAN_DISTANCE = 10;
+/** After a turn or a tilt ends, how long the library's easing of it runs on, in milliseconds: the player leaves it the angles meanwhile. */
+const LOOK_SETTLE = 700;
 
 export interface PlayerState {
   /** Metres from the start. */
@@ -57,6 +61,8 @@ export interface PlayerState {
   readonly isPlaying: boolean;
   readonly pace: Pace;
   readonly view: PlayerView;
+  /** Whether the user has turned, tilted or zoomed the view while it plays: then neither view button is lit. */
+  readonly isViewAdjusted: boolean;
   /** The recorded time at the place, in seconds from the start; null for a track without times. */
   readonly elapsed: number | null;
   /**
@@ -79,6 +85,25 @@ export class TrackPlayer {
   private isPlaying = false;
   private pace: Pace;
   private view: PlayerView = "chase";
+  /**
+   * The user's own framing while playing: set once they turn, tilt or zoom.
+   * The camera then keeps their zoom and pitch, and their turn as an angle
+   * off the view's heading, while it moves on along the track.
+   */
+  private isViewAdjusted = false;
+  private headingOffset = 0;
+  /** What the player last put the camera at, to tell the user's gestures from it. */
+  private lastSet: { zoom: number; pitch: number; bearing: number } | null = null;
+  private readonly listening = new AbortController();
+  /** The pointers down on the map: where each started, and whether it is a mouse's turn or tilt (right button, or Alt). */
+  private readonly pointers = new Map<number, { x: number; y: number; looks: boolean }>();
+  /**
+   * Until when the user is turning or tilting, in performance.now()
+   * milliseconds. The library eases those toward a target over a few frames,
+   * an animation a jump would cancel: meanwhile the player moves only the
+   * camera's centre and leaves it the angles.
+   */
+  private lookingUntil = 0;
   private hasCamera = false;
   private userMovedCamera = false;
   /**
@@ -103,17 +128,57 @@ export class TrackPlayer {
     private readonly route: Route,
     private readonly cameraPath: CameraPath,
     private readonly onChange: (state: PlayerState) => void,
+    /** The map's element: a pan on it, not a turn or a pinch, takes the camera away. */
+    container: HTMLElement,
   ) {
     this.pace = defaultPace(route);
     this.heading = cameraPath.headingAt(0);
-    // The user taking the camera pauses where the player got to, and leaves the camera to them.
+    // While paused, any gesture leaves the camera to the user. While playing,
+    // only a pan does (below): a turn, a tilt or a zoom adjusts the view and the
+    // route plays on.
     this.interactionToken = map.camera.addUserInteractionObserver(() => {
-      this.pause();
+      if (this.isPlaying) return;
       this.hasCamera = false;
       this.userMovedCamera = true;
       this.notify();
     });
+    const options = { capture: true, signal: this.listening.signal };
+    container.addEventListener(
+      "pointerdown",
+      (event) => {
+        const looks = event.pointerType === "mouse" && (event.button !== 0 || event.altKey);
+        this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, looks });
+        // A turn or tilt with the mouse, or a second finger: a look, not a pan.
+        if (looks || this.pointers.size >= 2) this.lookingUntil = Infinity;
+      },
+      options,
+    );
+    container.addEventListener(
+      "pointermove",
+      (event) => {
+        const pointer = this.pointers.get(event.pointerId);
+        if (pointer === undefined || pointer.looks || this.pointers.size !== 1 || !this.isPlaying) return;
+        if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) >= PAN_DISTANCE) this.panAway();
+      },
+      options,
+    );
+    const lift = (event: PointerEvent) => {
+      this.pointers.delete(event.pointerId);
+      if (this.lookingUntil === Infinity && ![...this.pointers.values()].some((pointer) => pointer.looks) && this.pointers.size < 2) {
+        this.lookingUntil = performance.now() + LOOK_SETTLE;
+      }
+    };
+    container.addEventListener("pointerup", lift, options);
+    container.addEventListener("pointercancel", lift, options);
     this.moveMarker();
+  }
+
+  /** The user dragged the map away: the player pauses where it got to and leaves them the camera. */
+  private panAway(): void {
+    this.pause();
+    this.hasCamera = false;
+    this.userMovedCamera = true;
+    this.notify();
   }
 
   get state(): PlayerState {
@@ -122,6 +187,7 @@ export class TrackPlayer {
       isPlaying: this.isPlaying,
       pace: this.pace,
       view: this.view,
+      isViewAdjusted: this.isViewAdjusted,
       elapsed: this.route.elapsed === null ? null : this.elapsed,
       hasCamera: this.hasCamera,
       userMovedCamera: this.userMovedCamera,
@@ -142,12 +208,9 @@ export class TrackPlayer {
     const isClose = this.hasCamera && current !== null && Math.abs(current.zoom - target.zoom) < 0.5 && Math.abs(current.pitch - target.pitch) < 10 * degrees;
     this.map.camera.fly(this.cameraPosition(), CameraFlightOptions.make(isClose ? 0.4 : 3, "automatic", "direct"), (finished) => {
       if (generation !== this.generation) return;
-      if (finished) {
-        this.hasCamera = true;
-        this.drive();
-      } else {
-        this.stop();
-      }
+      // Interrupted by a turn, a tilt or a zoom (a pan would have paused, superseding this): play on from there.
+      this.hasCamera = true;
+      this.drive();
     });
     this.notify();
   }
@@ -182,7 +245,7 @@ export class TrackPlayer {
       this.hasCamera = true;
       this.drive();
     }
-    if (this.hasCamera) this.map.camera.jump(this.cameraPosition());
+    if (this.hasCamera) this.placeCamera();
     this.moveMarker();
     this.notify();
   }
@@ -196,8 +259,10 @@ export class TrackPlayer {
 
   /** Changes how the camera frames the place: eased in while playing, a short flight while paused with the camera. */
   setView(view: PlayerView): void {
-    if (view === this.view) return;
+    if (view === this.view && !this.isViewAdjusted) return;
     this.view = view;
+    this.isViewAdjusted = false;
+    this.headingOffset = 0;
     if (!this.isPlaying && this.hasCamera) {
       this.aimAtView();
       this.map.camera.fly(this.cameraPosition(), CameraFlightOptions.make(0.8, "automatic", "direct"));
@@ -216,6 +281,7 @@ export class TrackPlayer {
   /** Stops playing for good: the player is being replaced. */
   dispose(): void {
     this.generation++;
+    this.listening.abort();
     cancelAnimationFrame(this.frame);
     this.map.camera.removeUserInteractionObserver(this.interactionToken);
     if (this.isPlaying) this.map.camera.cancelFlight();
@@ -227,16 +293,41 @@ export class TrackPlayer {
     this.elapsed = this.route.elapsedAt(this.distance);
   }
 
-  /** The heading the view looks along at the place: the way ahead, or north from above. */
+  /** The heading the view looks along at the place: the way ahead, or north from above, turned by the user's offset. */
   private targetHeading(): number {
-    return this.view === "chase" ? this.cameraPath.headingAt(this.distance) : 0;
+    return (this.view === "chase" ? this.cameraPath.headingAt(this.distance) : 0) + this.headingOffset;
   }
 
   /** The camera's angles and zoom set to the view's at once, for a jump or a flight. */
   private aimAtView(): void {
     this.heading = this.targetHeading();
-    this.zoom = VIEWS[this.view].zoom;
-    this.pitch = VIEWS[this.view].pitch;
+    if (!this.isViewAdjusted) {
+      this.zoom = VIEWS[this.view].zoom;
+      this.pitch = VIEWS[this.view].pitch;
+    }
+  }
+
+  /**
+   * Takes in what the user's gestures changed since the player last placed
+   * the camera: a zoom, a tilt or a turn becomes the user's own framing.
+   * The centre is the player's: the camera stays on the track.
+   */
+  private adoptGestures(): void {
+    const last = this.lastSet;
+    if (last === null) return;
+    const view = this.map.view;
+    const turned = angleDifference(last.bearing, view.bearing);
+    const changed = Math.abs(view.zoom - last.zoom) > 1e-6 || Math.abs(view.pitch - last.pitch) > 1e-6 || Math.abs(turned) > 1e-6;
+    if (!changed) return;
+    this.zoom = view.zoom;
+    this.pitch = view.pitch;
+    // The bearing turns the map: the user's turn of the bearing is minus a turn of the heading.
+    this.heading -= turned;
+    this.headingOffset -= turned;
+    if (!this.isViewAdjusted) {
+      this.isViewAdjusted = true;
+      this.notify();
+    }
   }
 
   private cameraPosition(): ImmersiveMapCameraPosition {
@@ -245,9 +336,21 @@ export class TrackPlayer {
     return ImmersiveMapCameraPosition.make(at.latitude, at.longitude, this.zoom, -this.heading, this.pitch);
   }
 
+  /** Puts the camera at the player's place, and remembers it to tell the user's gestures from it next frame. */
+  private placeCamera(): void {
+    const position = this.cameraPosition();
+    this.map.camera.jump(position);
+    // Read back: the camera may clamp what it is given, which is not a gesture.
+    const view = this.map.view;
+    this.lastSet = { zoom: view.zoom, pitch: view.pitch, bearing: view.bearing };
+  }
+
   /** Moves the camera along the way, one frame at a time, until the end or a pause. */
   private drive(): void {
     this.lastFrameTime = null;
+    // The flight may have been turned or zoomed by the user on the way down: start from where it is.
+    const view = this.map.view;
+    this.lastSet = { zoom: view.zoom, pitch: view.pitch, bearing: view.bearing };
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(this.step);
   }
@@ -262,13 +365,27 @@ export class TrackPlayer {
     } else {
       this.setDistance(this.distance + seconds * BASE_SPEED * this.pace.multiple);
     }
+    this.adoptGestures();
+    if (time < this.lookingUntil) {
+      // The user is turning or tilting: only the centre moves on, and the angles are theirs.
+      const at = this.cameraPath.at(this.distance);
+      this.map.view = { center: [at.longitude, at.latitude] };
+      const view = this.map.view;
+      this.lastSet = { zoom: view.zoom, pitch: view.pitch, bearing: view.bearing };
+      this.moveMarker();
+      this.notify();
+      this.frame = requestAnimationFrame(this.step);
+      return;
+    }
     const turn = 1 - 0.5 ** (seconds / TURN_HALF_LIFE);
-    const settle = 1 - 0.5 ** (seconds / VIEW_HALF_LIFE);
-    const view = VIEWS[this.view];
     this.heading += angleDifference(this.heading, this.targetHeading()) * turn;
-    this.zoom += (view.zoom - this.zoom) * settle;
-    this.pitch += (view.pitch - this.pitch) * settle;
-    this.map.camera.jump(this.cameraPosition());
+    if (!this.isViewAdjusted) {
+      const settle = 1 - 0.5 ** (seconds / VIEW_HALF_LIFE);
+      const view = VIEWS[this.view];
+      this.zoom += (view.zoom - this.zoom) * settle;
+      this.pitch += (view.pitch - this.pitch) * settle;
+    }
+    this.placeCamera();
     this.moveMarker();
     if (this.distance >= this.route.length) {
       this.stop();

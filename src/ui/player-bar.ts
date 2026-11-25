@@ -86,7 +86,7 @@ export class PlayerBar {
     if (!this.isScrubbing) this.scrubber.value = String(state.distance);
     this.speed.value = `${state.pace.kind}:${state.pace.multiple}`;
     for (const [view, button] of Object.entries(this.viewButtons) as [PlayerView, HTMLButtonElement][]) {
-      button.setAttribute("aria-pressed", String(view === state.view));
+      button.setAttribute("aria-pressed", String(view === state.view && !state.isViewAdjusted));
     }
     this.fromHere.hidden = state.isPlaying || !state.userMovedCamera;
     const elevation = route.pointAt(state.distance).elevation;

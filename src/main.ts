@@ -153,7 +153,7 @@ function showTrack(track: Track, fileName: string): void {
     playerBar.update(state);
     profile.setPosition(state.distance);
     if (recorder.isRecording && !state.isPlaying) void stopRecording();
-  });
+  }, document.getElementById("map")!);
   recordButton.hidden = recordingType() === null;
   playerBar.show(route);
   profile.show(route);
