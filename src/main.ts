@@ -82,11 +82,33 @@ const recordButton = document.getElementById("record") as HTMLButtonElement;
 const nightButton = document.getElementById("night") as HTMLButtonElement;
 const reopenButton = document.getElementById("reopen") as HTMLButtonElement;
 
-/** Night: the library's night palette and air; again for the day. */
+/**
+ * Night: the library's night palette and air; again for the day. A change
+ * of style rebuilds the map's GPU side and loads its tiles again, which on a
+ * tablet takes about ten seconds: meanwhile the button says so and waits, as
+ * a second press would only start the rebuild over.
+ */
 nightButton.addEventListener("click", () => {
+  if (nightButton.disabled) return;
   const isNight = nightButton.getAttribute("aria-pressed") !== "true";
   map.settings = map.settings.night(isNight);
   nightButton.setAttribute("aria-pressed", String(isNight));
+  nightButton.disabled = true;
+  nightButton.textContent = isNight ? "☾ Switching to night…" : "☀ Switching to day…";
+  const started = performance.now();
+  const done = () => {
+    stopListening();
+    clearTimeout(giveUp);
+    nightButton.disabled = false;
+    nightButton.textContent = isNight ? "☀ Day" : "☾ Night";
+  };
+  // Settled: a frame with no tiles, terrain, layers or models still on their way.
+  const stopListening = map.onFrame((frame) => {
+    const pending = frame.loadingTiles + frame.pendingTerrainTiles + frame.pendingLayerMeshes + frame.pendingSceneModelMeshes;
+    if (performance.now() - started > 300 && frame.renderedTiles > 0 && pending === 0) done();
+  });
+  // A map that never settles (no network) still gets its button back.
+  const giveUp = setTimeout(done, 30_000);
 });
 
 /** Recording plays the route from the marker and stops with it: at the end, a pause, or a second press. */
