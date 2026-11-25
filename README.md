@@ -4,6 +4,17 @@ Load a GPX track and travel it on a 3D map: a bird's-eye flight over the whole r
 
 The GPX file never leaves the browser.
 
+## What it does
+
+- **Open a GPX file** with the button or by dropping it on the page: its tracks (or a planned route), waypoints, elevations and times. The panel shows the distance, the climb and descent, the elevation range, and the time and moving time.
+- **See it whole:** the track drawn on the map, with pins at the start, the end and the waypoints, from a bird's-eye view that flies in over the relief.
+- **Play it:** the camera follows the track from just above the street (Chase) or from above with north up (Overhead). A file with times plays at its recorded pace, 30× to 300×; any track can also play at a fixed ground speed.
+- **The elevation profile** shows where the player is. Hover it to see the place on the map; click or drag it to go there.
+- **Explore:** touching the map pauses the player and leaves you the camera. "Play from here" carries on from the track's point nearest the middle of the screen. A tap on the track goes there.
+- **Night** switches to the map's night style.
+- **Record** plays the route from the marker and saves a video of the map, MP4 where the browser writes it and WebM otherwise. The map's credit line is drawn into the video, as the data's licences ask.
+- The last file opened is kept in the browser, to **reopen** it with one press.
+
 ## Running it
 
 ```sh
@@ -18,6 +29,7 @@ It needs Chrome or Edge 113 or later on the desktop, Chrome 121 or later on Andr
 
 ```sh
 npm test             # unit tests
+npm run smoke        # the app in Chromium with WebGPU (Playwright), against the dev server
 npm run build        # type check and production build into dist/
 ```
 

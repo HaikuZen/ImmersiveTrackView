@@ -7,7 +7,9 @@ import { type Track, trackStats } from "./track/track.ts";
 import { ElevationProfile } from "./ui/elevation-profile.ts";
 import { PlayerBar } from "./ui/player-bar.ts";
 import { renderStats } from "./ui/stats-panel.ts";
-import { installTrackLoader } from "./ui/track-loader.ts";
+import { lastFile, rememberFile } from "./ui/last-file.ts";
+import { RouteRecorder, recordingType, saveVideo } from "./ui/route-recorder.ts";
+import { installTrackLoader, loadGpxText } from "./ui/track-loader.ts";
 
 const hud = document.getElementById("hud")!;
 const message = document.getElementById("message")!;
@@ -74,6 +76,37 @@ function freeViewport(): Viewport {
 
 let player: TrackPlayer | null = null;
 let route: Route | null = null;
+let trackFileName = "";
+const recorder = new RouteRecorder(map.canvas, document.getElementById("map")!, (listener) => map.onFrame(listener));
+const recordButton = document.getElementById("record") as HTMLButtonElement;
+const nightButton = document.getElementById("night") as HTMLButtonElement;
+const reopenButton = document.getElementById("reopen") as HTMLButtonElement;
+
+/** Night: the library's night palette and air; again for the day. */
+nightButton.addEventListener("click", () => {
+  const isNight = nightButton.getAttribute("aria-pressed") !== "true";
+  map.settings = map.settings.night(isNight);
+  nightButton.setAttribute("aria-pressed", String(isNight));
+});
+
+/** Recording plays the route from the marker and stops with it: at the end, a pause, or a second press. */
+async function stopRecording(): Promise<void> {
+  recordButton.setAttribute("aria-pressed", "false");
+  recordButton.textContent = "● Record";
+  const video = await recorder.stop();
+  if (video !== null && video.size > 0) saveVideo(video, trackFileName);
+}
+recordButton.addEventListener("click", () => {
+  if (recorder.isRecording) {
+    player?.pause();
+    void stopRecording();
+    return;
+  }
+  if (player === null || !recorder.start()) return;
+  recordButton.setAttribute("aria-pressed", "true");
+  recordButton.textContent = "■ Stop";
+  player.play();
+});
 let shownBounds: ReturnType<typeof trackStats>["bounds"] | null = null;
 
 const playerBar = new PlayerBar(document.getElementById("player")!, {
@@ -114,10 +147,14 @@ function showTrack(track: Track, fileName: string): void {
   player?.dispose();
   drawTrack(map, track, `${++loads}:${fileName}`);
   route = new Route(track);
+  if (recorder.isRecording) void stopRecording();
+  trackFileName = fileName;
   player = new TrackPlayer(map, route, new CameraPath(route), (state) => {
     playerBar.update(state);
     profile.setPosition(state.distance);
+    if (recorder.isRecording && !state.isPlaying) void stopRecording();
   });
+  recordButton.hidden = recordingType() === null;
   playerBar.show(route);
   profile.show(route);
   playerBar.update(player.state);
@@ -127,11 +164,25 @@ function showTrack(track: Track, fileName: string): void {
   Object.assign(window, { track, trackStats: numbers, player, route });
 }
 
+function onTrack(track: Track, fileName: string, text: string): void {
+  showTrack(track, fileName);
+  reopenButton.hidden = true;
+  void rememberFile(fileName, text);
+}
+
 installTrackLoader({
   button: document.getElementById("open") as HTMLButtonElement,
   dropOverlay: document.getElementById("drop")!,
-  onTrack: showTrack,
+  onTrack,
   onError: showMessage,
+});
+
+// The file opened last time, kept in this browser: one press opens it again.
+void lastFile().then((file) => {
+  if (file === null || route !== null) return;
+  reopenButton.textContent = `↺ Reopen ${file.name}`;
+  reopenButton.hidden = false;
+  reopenButton.onclick = () => loadGpxText({ onTrack, onError: showMessage }, file.name, file.text);
 });
 
 Object.assign(window, { map });

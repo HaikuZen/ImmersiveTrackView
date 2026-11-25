@@ -1,0 +1,53 @@
+import { fileURLToPath } from "node:url";
+import { expect, test } from "@playwright/test";
+
+const track = fileURLToPath(new URL("../fixtures/synthetic-sella-loop.gpx", import.meta.url));
+
+/** The player's state and the camera's, as the page exposes them for the tests. */
+const state = (page: import("@playwright/test").Page) =>
+  page.evaluate(() => {
+    const scope = window as unknown as { player: { state: { distance: number; isPlaying: boolean } }; map: { view: { zoom: number; pitch: number } } };
+    return { ...scope.player.state, zoom: scope.map.view.zoom, pitch: scope.map.view.pitch };
+  });
+
+test("loads a GPX file, flies over it and plays it from the street", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  // The map draws: the readout leaves "starting…".
+  await expect(page.locator("#hud")).not.toHaveText("starting…", { timeout: 30_000 });
+
+  await page.setInputFiles("input[type=file]", track);
+  await expect(page.locator("#stats h2")).toHaveText("Synthetic Sella loop");
+  await expect(page.locator("#stats")).toContainText("24.2 km");
+  await expect(page.locator("#player")).toBeVisible();
+  await expect(page.locator("#profile")).toBeVisible();
+
+  // The bird's-eye view settles over the whole track.
+  await expect.poll(async () => (await state(page)).zoom, { timeout: 15_000 }).toBeLessThan(12);
+
+  await page.click("#play");
+  // Down to the chase view, then along the track.
+  await expect.poll(async () => (await state(page)).zoom, { timeout: 15_000 }).toBeGreaterThan(16.9);
+  const first = (await state(page)).distance;
+  await page.waitForTimeout(1500);
+  const second = await state(page);
+  expect(second.isPlaying).toBe(true);
+  expect(second.distance).toBeGreaterThan(first);
+
+  // A drag takes the camera: the player pauses and offers to play from there.
+  await page.mouse.move(640, 300);
+  await page.mouse.down();
+  await page.mouse.move(420, 300, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await state(page)).isPlaying).toBe(false);
+  await expect(page.locator("#from-here")).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test("says why a file that is not GPX cannot be read", async ({ page }) => {
+  await page.goto("/");
+  await page.setInputFiles("input[type=file]", { name: "route.kml", mimeType: "application/xml", buffer: Buffer.from('<kml xmlns="http://www.opengis.net/kml/2.2"/>') });
+  await expect(page.locator("#message")).toHaveText("route.kml: The file is XML, but not GPX.");
+});
