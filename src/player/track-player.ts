@@ -52,6 +52,12 @@ const VIEW_HALF_LIFE = 0.25;
 const MAXIMUM_FRAME_TIME = 0.1;
 /** How far one pointer moves, in CSS pixels, before its drag is a pan that takes the camera away. */
 const PAN_DISTANCE = 10;
+/**
+ * How long one finger must have been alone on the map, in milliseconds,
+ * before its drag counts as a pan: a pinch's first finger often moves a
+ * little before the second lands.
+ */
+const PAN_DELAY = 150;
 /** After a turn or a tilt ends, how long the library's easing of it runs on, in milliseconds: the player leaves it the angles meanwhile. */
 const LOOK_SETTLE = 700;
 
@@ -96,7 +102,13 @@ export class TrackPlayer {
   private lastSet: { zoom: number; pitch: number; bearing: number } | null = null;
   private readonly listening = new AbortController();
   /** The pointers down on the map: where each started, and whether it is a mouse's turn or tilt (right button, or Alt). */
-  private readonly pointers = new Map<number, { x: number; y: number; looks: boolean }>();
+  private readonly pointers = new Map<number, { x: number; y: number; looks: boolean; time: number; moved: boolean }>();
+  /**
+   * Whether the gesture under way is a look: it has had two pointers, or a
+   * mouse's turn or tilt. It stays one until every pointer has lifted, so the
+   * finger left down when a pinch's other one lifts first is not a pan.
+   */
+  private gestureLooks = false;
   /**
    * Until when the user is turning or tilting, in performance.now()
    * milliseconds. The library eases those toward a target over a few frames,
@@ -147,9 +159,12 @@ export class TrackPlayer {
       "pointerdown",
       (event) => {
         const looks = event.pointerType === "mouse" && (event.button !== 0 || event.altKey);
-        this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, looks });
-        // A turn or tilt with the mouse, or a second finger: a look, not a pan.
-        if (looks || this.pointers.size >= 2) this.lookingUntil = Infinity;
+        this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, looks, time: event.timeStamp, moved: false });
+        // A turn or tilt with the mouse, or a second finger: a look, not a pan, for the rest of the gesture.
+        if (looks || this.pointers.size >= 2) {
+          this.gestureLooks = true;
+          this.lookingUntil = Infinity;
+        }
       },
       options,
     );
@@ -157,13 +172,19 @@ export class TrackPlayer {
       "pointermove",
       (event) => {
         const pointer = this.pointers.get(event.pointerId);
-        if (pointer === undefined || pointer.looks || this.pointers.size !== 1 || !this.isPlaying) return;
-        if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) >= PAN_DISTANCE) this.panAway();
+        if (pointer === undefined || this.gestureLooks || !this.isPlaying) return;
+        if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < PAN_DISTANCE) return;
+        pointer.moved = true;
+        if (event.timeStamp - pointer.time >= PAN_DELAY) this.panAway();
       },
       options,
     );
     const lift = (event: PointerEvent) => {
+      const pointer = this.pointers.get(event.pointerId);
+      // A quick one-finger flick, lifted before the delay: a pan all the same.
+      if (pointer?.moved && !this.gestureLooks && this.pointers.size === 1 && this.isPlaying) this.panAway();
       this.pointers.delete(event.pointerId);
+      if (this.pointers.size === 0) this.gestureLooks = false;
       if (this.lookingUntil === Infinity && ![...this.pointers.values()].some((pointer) => pointer.looks) && this.pointers.size < 2) {
         this.lookingUntil = performance.now() + LOOK_SETTLE;
       }
