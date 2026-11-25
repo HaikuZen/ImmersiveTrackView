@@ -21,7 +21,11 @@
       #stats dt { color: var(--muted); }
       #stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: pre; }
       #message { padding: 10px 14px; color: #ffd0c8; }
-      #player { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); width: min(720px, calc(100vw - 24px)); box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+      #player { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); width: min(720px, calc(100vw - 24px)); box-sizing: border-box; padding: 8px 12px; }
+      #controls { display: flex; align-items: center; gap: 10px; }
+      #profile-box { position: relative; }
+      #profile { display: block; width: 100%; height: 76px; margin-bottom: 6px; cursor: pointer; touch-action: none; }
+      #profile-tip { position: absolute; top: -26px; transform: translateX(-50%); padding: 3px 8px; border-radius: 6px; background: #f2f2f2; color: #1c1e24; font-size: 12px; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
       #player button, #player select { font: inherit; color: var(--text); background: rgb(255 255 255 / 0.12); border: 0; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
       #play { min-width: 44px; font-weight: 700; background: var(--accent) !important; color: #1d1606 !important; }
       #scrubber { flex: 1; min-width: 80px; accent-color: var(--accent); }
@@ -41,11 +45,17 @@
     </div>
     <div id="hud" class="panel">starting…</div>
     <div id="player" class="panel" hidden>
-      <button id="play" type="button" aria-label="Play">▶</button>
-      <input id="scrubber" type="range" min="0" max="1" value="0" aria-label="Position along the track" />
-      <span id="position"></span>
-      <select id="speed" aria-label="Speed"></select>
-      <button id="overview" type="button" title="Back to the whole track">Overview</button>
+      <div id="profile-box">
+        <canvas id="profile" role="img"></canvas>
+        <div id="profile-tip" hidden></div>
+      </div>
+      <div id="controls">
+        <button id="play" type="button" aria-label="Play">▶</button>
+        <input id="scrubber" type="range" min="0" max="1" value="0" aria-label="Position along the track" />
+        <span id="position"></span>
+        <select id="speed" aria-label="Speed"></select>
+        <button id="overview" type="button" title="Back to the whole track">Overview</button>
+      </div>
     </div>
     <div id="drop" hidden>Drop the GPX file</div>
     <div id="error"></div>

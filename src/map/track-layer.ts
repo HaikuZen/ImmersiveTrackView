@@ -14,12 +14,15 @@ const OUTLINE_COLOR: [number, number, number, number] = [0.12, 0.1, 0.08, 1];
 const START_PIN_ID = 1;
 const END_PIN_ID = 2;
 export const MARKER_PIN_ID = 3;
+/** Where the pointer is on the elevation profile, while it is there. */
+const HOVER_PIN_ID = 4;
 const WAYPOINT_PIN_ID = 100;
 
 const START_COLOR = "rgb(46, 160, 67)";
 const END_COLOR = "rgb(207, 45, 45)";
 const WAYPOINT_COLOR = "rgb(46, 51, 61)";
 const MARKER_COLOR = "rgb(37, 99, 235)";
+const HOVER_COLOR = "rgb(120, 126, 138)";
 
 /** A round picture: a disc of `color` with a white glyph drawn by `glyph` in a unit square. */
 function markerImage(color: string, glyph: (context: OffscreenCanvasRenderingContext2D) => void, size = 128): OffscreenCanvas {
@@ -65,6 +68,29 @@ const markerDot = () =>
     context.fill();
   });
 
+/** A grey dot: the place under the pointer on the profile. */
+const hoverDot = () =>
+  markerImage(HOVER_COLOR, (context) => {
+    context.beginPath();
+    context.arc(0.5, 0.5, 0.42, 0, 2 * Math.PI);
+    context.fill();
+  });
+
+let hoverPinShown = false;
+
+/** Shows the profile's pointer on the map at `coordinate`, or takes it away with null. */
+export function showHoverPin(map: ImmersiveMap, coordinate: { latitude: number; longitude: number } | null): void {
+  if (coordinate === null) {
+    if (hoverPinShown) map.pins.remove(HOVER_PIN_ID);
+    hoverPinShown = false;
+  } else if (hoverPinShown) {
+    map.pins.move(HOVER_PIN_ID, coordinate);
+  } else {
+    map.pins.add(ImmersiveMapPin.make({ id: HOVER_PIN_ID, coordinate, image: hoverDot(), drawPriority: 4, screenSizeScale: 0.7 }));
+    hoverPinShown = true;
+  }
+}
+
 /**
  * Draws `track`, taking the place of the one before. `identity` names this
  * load of it: a new one makes the map read the source again.
@@ -95,4 +121,5 @@ export function showTrack(map: ImmersiveMap, track: Track, identity: string): vo
     ),
   ];
   map.pins.set(pins);
+  hoverPinShown = false;
 }

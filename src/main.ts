@@ -1,9 +1,10 @@
 import { CameraFlightOptions, ImmersiveMap, ImmersiveMapCameraPosition, ImmersiveMapSettings } from "@artembobkin/immersive-map";
-import { showTrack as drawTrack } from "./map/track-layer.ts";
+import { showTrack as drawTrack, showHoverPin } from "./map/track-layer.ts";
 import { TrackPlayer } from "./player/track-player.ts";
 import { type Viewport, fitBounds } from "./track/fit-bounds.ts";
 import { CameraPath, Route } from "./track/route.ts";
 import { type Track, trackStats } from "./track/track.ts";
+import { ElevationProfile } from "./ui/elevation-profile.ts";
 import { PlayerBar } from "./ui/player-bar.ts";
 import { renderStats } from "./ui/stats-panel.ts";
 import { installTrackLoader } from "./ui/track-loader.ts";
@@ -68,6 +69,7 @@ function freeViewport(): Viewport {
 }
 
 let player: TrackPlayer | null = null;
+let route: Route | null = null;
 let shownBounds: ReturnType<typeof trackStats>["bounds"] | null = null;
 
 const playerBar = new PlayerBar(document.getElementById("player")!, {
@@ -79,6 +81,11 @@ const playerBar = new PlayerBar(document.getElementById("player")!, {
     player?.pause();
     flyToOverview(2.5);
   },
+});
+
+const profile = new ElevationProfile(document.getElementById("profile") as HTMLCanvasElement, document.getElementById("profile-tip")!, {
+  onSeek: (distance) => player?.seek(distance),
+  onHover: (distance) => showHoverPin(map, distance === null || route === null ? null : route.pointAt(distance)),
 });
 
 /** The bird's-eye view over the whole track, in the part of the screen the panels leave free. */
@@ -95,9 +102,13 @@ function showTrack(track: Track, fileName: string): void {
   renderStats(stats, track, numbers, fileName);
   player?.dispose();
   drawTrack(map, track, `${++loads}:${fileName}`);
-  const route = new Route(track);
-  player = new TrackPlayer(map, route, new CameraPath(route), (state) => playerBar.update(state));
+  route = new Route(track);
+  player = new TrackPlayer(map, route, new CameraPath(route), (state) => {
+    playerBar.update(state);
+    profile.setPosition(state.distance);
+  });
   playerBar.show(route);
+  profile.show(route);
   playerBar.update(player.state);
   shownBounds = numbers.bounds;
   // The panels have their new sizes once they have been laid out.
