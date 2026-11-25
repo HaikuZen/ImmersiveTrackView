@@ -90,3 +90,47 @@ describe("CameraPath", () => {
     expect(new CameraPath(route, 100).samples.length).toBeLessThanOrEqual(102);
   });
 });
+
+describe("Route's recorded pace", () => {
+  /** North a thousandth of a degree a point, at the seconds given. */
+  const timed = (seconds: (number | null)[]): Track => ({
+    ...northward(seconds.length),
+    segments: [seconds.map((second, index) => ({ latitude: index * 0.001, longitude: 0, elevation: null, time: second === null ? null : 1_000_000 + second * 1000 }))],
+  });
+
+  it("knows when the track was where, and where it was when", () => {
+    const route = new Route(timed([0, 60, 180]));
+    expect(route.duration).toBe(180);
+    expect(route.elapsedAt(0.5 * STEP)).toBeCloseTo(30, 9);
+    expect(route.elapsedAt(1.5 * STEP)).toBeCloseTo(120, 9);
+    expect(route.distanceAtElapsed(120)).toBeCloseTo(1.5 * STEP, 6);
+    expect(route.distanceAtElapsed(1e9)).toBeCloseTo(route.length, 9);
+  });
+
+  it("stands still through a stop, and cuts a long one short", () => {
+    // Two points in one place would be merged by the parser: a stop is a crawl here, 1 m in 20 minutes.
+    const track: Track = {
+      ...northward(3),
+      segments: [[
+        { latitude: 0, longitude: 0, elevation: null, time: 0 },
+        { latitude: 0.001, longitude: 0, elevation: null, time: 60_000 },
+        { latitude: 0.00101, longitude: 0, elevation: null, time: 60_000 + 1_200_000 },
+      ]],
+    };
+    const route = new Route(track);
+    expect(route.duration).toBe(60 + 300);
+    expect(route.distanceAtElapsed(60 + 150)).toBeCloseTo(STEP + (route.length - STEP) / 2, 6);
+  });
+
+  it("gives missing times their share by distance, and has no pace without enough times", () => {
+    const route = new Route(timed([0, null, 100, 200, 300, 400, 500, 600, 700, 800, 900]));
+    expect(route.elapsed![1]).toBeCloseTo(50, 9);
+    expect(new Route(timed([0, null, null, 300])).elapsed).toBeNull();
+    expect(new Route(northward(5)).elapsed).toBeNull();
+    expect(new Route(timed([0, 0, 0])).elapsed).toBeNull();
+  });
+
+  it("takes time running backwards for none", () => {
+    expect(new Route(timed([0, 100, 50, 150])).elapsed).toEqual([0, 100, 100, 200]);
+  });
+});

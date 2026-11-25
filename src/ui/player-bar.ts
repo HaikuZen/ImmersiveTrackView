@@ -1,14 +1,14 @@
 // The player's controls: play and pause, the scrubber, where it is, the speed, and back to the bird's-eye view.
 
-import { type PlayerState, SPEEDS } from "../player/track-player.ts";
+import { FIXED_SPEEDS, type Pace, type PlayerState, RECORDED_SPEEDS } from "../player/track-player.ts";
 import type { Route } from "../track/route.ts";
-import { formatDistance, formatElevation } from "./format.ts";
+import { formatDistance, formatDuration, formatElevation } from "./format.ts";
 
 export interface PlayerBarActions {
   readonly onPlay: () => void;
   readonly onPause: () => void;
   readonly onSeek: (distance: number) => void;
-  readonly onSpeed: (speed: number) => void;
+  readonly onPace: (pace: Pace) => void;
   readonly onOverview: () => void;
 }
 
@@ -32,12 +32,14 @@ export class PlayerBar {
     this.speed = container.querySelector("#speed")!;
     const overview = container.querySelector<HTMLButtonElement>("#overview")!;
 
-    this.speed.replaceChildren(...SPEEDS.map((value) => new Option(`${value}×`, String(value), value === 1, value === 1)));
     this.play.addEventListener("click", () => (this.isPlaying ? actions.onPause() : actions.onPlay()));
     this.scrubber.addEventListener("pointerdown", () => (this.isScrubbing = true));
     window.addEventListener("pointerup", () => (this.isScrubbing = false));
     this.scrubber.addEventListener("input", () => actions.onSeek(Number(this.scrubber.value)));
-    this.speed.addEventListener("change", () => actions.onSpeed(Number(this.speed.value)));
+    this.speed.addEventListener("change", () => {
+      const [kind, multiple] = this.speed.value.split(":");
+      actions.onPace({ kind: kind === "recorded" ? "recorded" : "fixed", multiple: Number(multiple) });
+    });
     overview.addEventListener("click", actions.onOverview);
     // Space plays and pauses, unless a control has the keyboard.
     window.addEventListener("keydown", (event) => {
@@ -53,6 +55,15 @@ export class PlayerBar {
     this.route = route;
     this.scrubber.max = String(route.length);
     this.scrubber.step = "any";
+    // The recorded pace only for a track with times, listed first.
+    const group = (label: string, kind: Pace["kind"], multiples: readonly number[]) => {
+      const element = document.createElement("optgroup");
+      element.label = label;
+      element.append(...multiples.map((multiple) => new Option(`${multiple}×`, `${kind}:${multiple}`)));
+      return element;
+    };
+    const fixed = group("Fixed speed (1× = 144 km/h)", "fixed", FIXED_SPEEDS);
+    this.speed.replaceChildren(...(route.elapsed === null ? [fixed] : [group("Recorded pace", "recorded", RECORDED_SPEEDS), fixed]));
     this.container.hidden = false;
   }
 
@@ -63,8 +74,11 @@ export class PlayerBar {
     this.play.textContent = state.isPlaying ? "❚❚" : "▶";
     this.play.setAttribute("aria-label", state.isPlaying ? "Pause" : "Play");
     if (!this.isScrubbing) this.scrubber.value = String(state.distance);
-    this.speed.value = String(state.speed);
+    this.speed.value = `${state.pace.kind}:${state.pace.multiple}`;
     const elevation = route.pointAt(state.distance).elevation;
-    this.position.textContent = `${formatDistance(state.distance)} / ${formatDistance(route.length)}${elevation === null ? "" : ` · ${formatElevation(elevation)}`}`;
+    const parts = [`${formatDistance(state.distance)} / ${formatDistance(route.length)}`];
+    if (elevation !== null) parts.push(formatElevation(elevation));
+    if (state.elapsed !== null) parts.push(formatDuration(state.elapsed * 1000));
+    this.position.textContent = parts.join(" · ");
   }
 }

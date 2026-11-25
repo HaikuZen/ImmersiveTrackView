@@ -74,7 +74,7 @@ const playerBar = new PlayerBar(document.getElementById("player")!, {
   onPlay: () => player?.play(),
   onPause: () => player?.pause(),
   onSeek: (distance) => player?.seek(distance),
-  onSpeed: (speed) => player?.setSpeed(speed),
+  onPace: (pace) => player?.setPace(pace),
   onOverview: () => {
     player?.pause();
     flyToOverview(2.5);

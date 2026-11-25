@@ -19,6 +19,13 @@ export class Route {
   /** The distance from the start at each point, in metres. */
   readonly distances: readonly number[];
   readonly length: number;
+  /**
+   * The recorded time from the start at each point, in seconds, with each
+   * stop held to at most [MAXIMUM_PAUSE]; null when the track has no times
+   * to play at its own pace (fewer than nine points in ten carry one).
+   */
+  readonly elapsed: readonly number[] | null;
+  readonly duration: number;
 
   constructor(track: Track) {
     const points = track.segments.flat();
@@ -31,6 +38,38 @@ export class Route {
     this.points = points;
     this.distances = distances;
     this.length = total;
+    this.elapsed = recordedTimeline(points, distances);
+    this.duration = this.elapsed?.[this.elapsed.length - 1] ?? 0;
+  }
+
+  /** The recorded time, in seconds from the start, when the track was `at` metres along it; 0 without times. */
+  elapsedAt(at: number): number {
+    const elapsed = this.elapsed;
+    if (elapsed === null) return 0;
+    const clamped = Math.min(Math.max(at, 0), this.length);
+    const index = this.indexAt(clamped);
+    const next = Math.min(index + 1, this.points.length - 1);
+    const span = this.distances[next]! - this.distances[index]!;
+    const share = span > 0 ? (clamped - this.distances[index]!) / span : 0;
+    return elapsed[index]! + (elapsed[next]! - elapsed[index]!) * share;
+  }
+
+  /** How far along the track was `seconds` into the recording: still during a stop. */
+  distanceAtElapsed(seconds: number): number {
+    const elapsed = this.elapsed;
+    if (elapsed === null) return 0;
+    const clamped = Math.min(Math.max(seconds, 0), this.duration);
+    let low = 0;
+    let high = elapsed.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (elapsed[middle]! <= clamped) low = middle;
+      else high = middle - 1;
+    }
+    const next = Math.min(low + 1, elapsed.length - 1);
+    const span = elapsed[next]! - elapsed[low]!;
+    const share = span > 0 ? (clamped - elapsed[low]!) / span : 0;
+    return this.distances[low]! + (this.distances[next]! - this.distances[low]!) * share;
   }
 
   /** The index of the last point at or before `at` metres. */
@@ -95,6 +134,37 @@ export class Route {
     }
     return best;
   }
+}
+
+/** The longest stop the recorded pace plays, in seconds: a lunch or a night between segments is cut to this. */
+export const MAXIMUM_PAUSE = 300;
+
+/**
+ * Seconds from the start at each point, from the points' times. A point
+ * missing its time takes one in proportion to the distance between the
+ * timed points around it; time running backwards counts as none.
+ */
+function recordedTimeline(points: readonly TrackPoint[], distances: readonly number[]): number[] | null {
+  const timed = points.flatMap((point, index) => (point.time === null ? [] : [index]));
+  if (timed.length < 2 || timed.length < 0.9 * points.length) return null;
+  const times = points.map((point) => point.time);
+  for (let k = 0; k < timed.length - 1; k++) {
+    const [a, b] = [timed[k]!, timed[k + 1]!];
+    const span = distances[b]! - distances[a]!;
+    for (let index = a + 1; index < b; index++) {
+      const share = span > 0 ? (distances[index]! - distances[a]!) / span : (index - a) / (b - a);
+      times[index] = times[a]! + (times[b]! - times[a]!) * share;
+    }
+  }
+  // Before the first timed point and after the last: no time passes.
+  for (let index = 0; index < timed[0]!; index++) times[index] = times[timed[0]!]!;
+  for (let index = timed[timed.length - 1]! + 1; index < points.length; index++) times[index] = times[timed[timed.length - 1]!]!;
+  const elapsed = [0];
+  for (let index = 1; index < points.length; index++) {
+    const seconds = Math.max(0, (times[index]! - times[index - 1]!) / 1000);
+    elapsed.push(elapsed[index - 1]! + Math.min(seconds, MAXIMUM_PAUSE));
+  }
+  return elapsed[elapsed.length - 1]! > 0 ? elapsed : null;
 }
 
 /**
