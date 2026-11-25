@@ -21,14 +21,20 @@
       #stats dt { color: var(--muted); }
       #stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: pre; }
       #message { padding: 10px 14px; color: #ffd0c8; }
-      #player { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); width: min(720px, calc(100vw - 24px)); box-sizing: border-box; padding: 8px 12px; }
-      #controls { display: flex; align-items: center; gap: 10px; }
+      #player { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); width: min(920px, calc(100vw - 24px)); box-sizing: border-box; padding: 8px 12px; }
+      #controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
       #profile-box { position: relative; }
       #profile { display: block; width: 100%; height: 76px; margin-bottom: 6px; cursor: pointer; touch-action: none; }
       #profile-tip { position: absolute; top: -26px; transform: translateX(-50%); padding: 3px 8px; border-radius: 6px; background: #f2f2f2; color: #1c1e24; font-size: 12px; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
       #player button, #player select { font: inherit; color: var(--text); background: rgb(255 255 255 / 0.12); border: 0; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+      @media (max-width: 560px) { #hud { display: none; } }
+      #player button[aria-pressed="true"] { background: rgb(255 255 255 / 0.32); }
+      #views { display: flex; gap: 2px; }
+      #views button:first-child { border-radius: 8px 0 0 8px; }
+      #views button:last-child { border-radius: 0 8px 8px 0; }
+      #from-here { position: absolute; left: 50%; top: -46px; transform: translateX(-50%); font-weight: 600; background: var(--panel) !important; backdrop-filter: blur(8px); padding: 8px 14px !important; border-radius: 10px !important; white-space: nowrap; }
       #play { min-width: 44px; font-weight: 700; background: var(--accent) !important; color: #1d1606 !important; }
-      #scrubber { flex: 1; min-width: 80px; accent-color: var(--accent); }
+      #scrubber { flex: 1 1 160px; min-width: 120px; accent-color: var(--accent); }
       #position { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); font-size: 12px; }
       @media (max-width: 560px) { #position { display: none; } }
       #drop { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(20 22 28 / 0.55); border: 4px dashed var(--accent); font-size: 22px; font-weight: 600; pointer-events: none; }
@@ -54,8 +60,13 @@
         <input id="scrubber" type="range" min="0" max="1" value="0" aria-label="Position along the track" />
         <span id="position"></span>
         <select id="speed" aria-label="Speed"></select>
+        <div id="views" role="group" aria-label="View">
+          <button id="view-chase" type="button" title="Low over the street, the way ahead up the screen">Chase</button>
+          <button id="view-overhead" type="button" title="From above, north up">Overhead</button>
+        </div>
         <button id="overview" type="button" title="Back to the whole track">Overview</button>
       </div>
+      <button id="from-here" type="button" hidden>▶ Play from here</button>
     </div>
     <div id="drop" hidden>Drop the GPX file</div>
     <div id="error"></div>

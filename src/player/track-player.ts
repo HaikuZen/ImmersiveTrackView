@@ -1,5 +1,5 @@
-// Playing the route: the camera just above the street, following the track,
-// with play, pause, seek and speed.
+// Playing the route: the camera following the track from the street or from
+// above, with play, pause, seek, the pace and the view.
 //
 // The player drives the camera itself, one `camera.jump` a frame (the way
 // the library supports an app driving the camera), rather than with
@@ -13,9 +13,18 @@ import { MARKER_PIN_ID } from "../map/track-layer.ts";
 import type { CameraPath, Route } from "../track/route.ts";
 
 const degrees = Math.PI / 180;
-/** The chase view: low over the street, looking along the way. */
-export const CHASE_ZOOM = 17;
-export const CHASE_PITCH = 60 * degrees;
+
+/**
+ * How the camera frames the place while the player has it: `chase` low over
+ * the street with the way ahead up the screen, `overhead` from above with
+ * north up.
+ */
+export type PlayerView = "chase" | "overhead";
+export const VIEWS: Record<PlayerView, { readonly zoom: number; readonly pitch: number }> = {
+  chase: { zoom: 17, pitch: 60 * degrees },
+  overhead: { zoom: 15.5, pitch: 0 },
+};
+
 /** The ground speed at 1× of the fixed pace, in metres a second: a drone's, about 144 km/h. */
 export const BASE_SPEED = 40;
 /** The multiples of [BASE_SPEED] the fixed pace offers. */
@@ -34,8 +43,11 @@ export type Pace = { readonly kind: "recorded"; readonly multiple: number } | { 
 export function defaultPace(route: Route): Pace {
   return route.elapsed === null ? { kind: "fixed", multiple: 1 } : { kind: "recorded", multiple: 60 };
 }
+
 /** How the view turns toward the way ahead: it closes half the gap in this many seconds, so a bend is rounded, not snapped. */
 const TURN_HALF_LIFE = 0.5;
+/** How a change of view eases while playing: zoom and pitch close half the gap in this many seconds. */
+const VIEW_HALF_LIFE = 0.25;
 /** A frame longer than this, in seconds (a background tab), moves no further than this. */
 const MAXIMUM_FRAME_TIME = 0.1;
 
@@ -44,8 +56,17 @@ export interface PlayerState {
   readonly distance: number;
   readonly isPlaying: boolean;
   readonly pace: Pace;
+  readonly view: PlayerView;
   /** The recorded time at the place, in seconds from the start; null for a track without times. */
   readonly elapsed: number | null;
+  /**
+   * Whether the camera is where the player put it. False once the user has
+   * moved it or it has flown to the overview: a seek then moves only the
+   * marker, and play flies the camera back to it.
+   */
+  readonly hasCamera: boolean;
+  /** Whether the user moved the camera since the player last had it: "play from here" makes sense. */
+  readonly userMovedCamera: boolean;
 }
 
 /** The angle from `from` to `to` the short way round, in -π…π. */
@@ -57,6 +78,9 @@ export class TrackPlayer {
   private distance = 0;
   private isPlaying = false;
   private pace: Pace;
+  private view: PlayerView = "chase";
+  private hasCamera = false;
+  private userMovedCamera = false;
   /**
    * The recorded time the player is at, in seconds: the recorded pace moves
    * this, and the distance follows (standing still through a stop, where
@@ -65,12 +89,13 @@ export class TrackPlayer {
   private elapsed = 0;
   /** Bumped by every command, so a superseded flight's completion is ignored. */
   private generation = 0;
-  /** The compass heading the view looks along now, eased toward the way ahead. */
+  /** The compass heading, zoom and pitch the camera has now, eased toward the view's. */
   private heading = 0;
+  private zoom = VIEWS.chase.zoom;
+  private pitch = VIEWS.chase.pitch;
   /** While driving the camera: the last frame's time, in milliseconds. */
   private lastFrameTime: number | null = null;
   private frame = 0;
-  /** Set while the player moves the camera, so its own jumps are not taken for the user's gestures. */
   private readonly interactionToken: symbol;
 
   constructor(
@@ -81,31 +106,59 @@ export class TrackPlayer {
   ) {
     this.pace = defaultPace(route);
     this.heading = cameraPath.headingAt(0);
-    // The user taking the camera pauses where the player got to.
-    this.interactionToken = map.camera.addUserInteractionObserver(() => this.pause());
+    // The user taking the camera pauses where the player got to, and leaves the camera to them.
+    this.interactionToken = map.camera.addUserInteractionObserver(() => {
+      this.pause();
+      this.hasCamera = false;
+      this.userMovedCamera = true;
+      this.notify();
+    });
     this.moveMarker();
   }
 
   get state(): PlayerState {
-    return { distance: this.distance, isPlaying: this.isPlaying, pace: this.pace, elapsed: this.route.elapsed === null ? null : this.elapsed };
+    return {
+      distance: this.distance,
+      isPlaying: this.isPlaying,
+      pace: this.pace,
+      view: this.view,
+      elapsed: this.route.elapsed === null ? null : this.elapsed,
+      hasCamera: this.hasCamera,
+      userMovedCamera: this.userMovedCamera,
+    };
   }
 
-  /** Plays from where the player is, from the start again once it has reached the end. */
+  /** Plays from the marker, from the start again once it has reached the end. The camera flies to it first. */
   play(): void {
     if (this.isPlaying) return;
     if (this.distance >= this.route.length - 1) this.setDistance(0);
     this.isPlaying = true;
+    this.userMovedCamera = false;
     const generation = ++this.generation;
-    this.heading = this.cameraPath.headingAt(this.distance);
-    // Down to the chase view first, from wherever the camera is (the bird's-eye view, or where the user took it).
+    this.aimAtView();
+    // To the view first, from wherever the camera is: the overview, where the user took it, or the player's own place.
     const current = this.map.camera.currentCameraPosition();
-    const isClose = current !== null && Math.abs(current.zoom - CHASE_ZOOM) < 0.5 && Math.abs(current.pitch - CHASE_PITCH) < 10 * degrees;
-    this.map.camera.fly(this.chasePosition(), CameraFlightOptions.make(isClose ? 0.4 : 3, "automatic", "direct"), (finished) => {
+    const target = VIEWS[this.view];
+    const isClose = this.hasCamera && current !== null && Math.abs(current.zoom - target.zoom) < 0.5 && Math.abs(current.pitch - target.pitch) < 10 * degrees;
+    this.map.camera.fly(this.cameraPosition(), CameraFlightOptions.make(isClose ? 0.4 : 3, "automatic", "direct"), (finished) => {
       if (generation !== this.generation) return;
-      if (finished) this.drive();
-      else this.stop();
+      if (finished) {
+        this.hasCamera = true;
+        this.drive();
+      } else {
+        this.stop();
+      }
     });
     this.notify();
+  }
+
+  /** Plays from the track's point nearest the middle of the screen: after the user has moved the camera there. */
+  playFromHere(): void {
+    const center = this.map.view.center;
+    this.pause();
+    this.setDistance(this.route.nearestDistance({ latitude: center[1], longitude: center[0] }));
+    this.moveMarker();
+    this.play();
   }
 
   pause(): void {
@@ -115,17 +168,21 @@ export class TrackPlayer {
     this.stop();
   }
 
-  /** Goes to `distance` metres: the camera jumps there and, when playing, carries on from there. */
+  /**
+   * Goes to `distance` metres. With the camera, it jumps there and, when
+   * playing, carries on from there; without, only the marker moves.
+   */
   seek(distance: number): void {
     this.setDistance(distance);
-    this.heading = this.cameraPath.headingAt(this.distance);
+    this.aimAtView();
     if (this.isPlaying && this.lastFrameTime === null) {
-      // Still flying down: start driving from the new place at once.
+      // Still flying to the view: start driving from the new place at once.
       this.generation++;
       this.map.camera.cancelFlight();
+      this.hasCamera = true;
       this.drive();
     }
-    this.map.camera.jump(this.chasePosition());
+    if (this.hasCamera) this.map.camera.jump(this.cameraPosition());
     this.moveMarker();
     this.notify();
   }
@@ -137,10 +194,23 @@ export class TrackPlayer {
     this.notify();
   }
 
-  /** Puts the player at a distance, and the recorded time at the time the track got there. */
-  private setDistance(distance: number): void {
-    this.distance = Math.min(Math.max(distance, 0), this.route.length);
-    this.elapsed = this.route.elapsedAt(this.distance);
+  /** Changes how the camera frames the place: eased in while playing, a short flight while paused with the camera. */
+  setView(view: PlayerView): void {
+    if (view === this.view) return;
+    this.view = view;
+    if (!this.isPlaying && this.hasCamera) {
+      this.aimAtView();
+      this.map.camera.fly(this.cameraPosition(), CameraFlightOptions.make(0.8, "automatic", "direct"));
+    }
+    this.notify();
+  }
+
+  /** The camera has gone to the overview: the player no longer has it. */
+  releaseCamera(): void {
+    this.pause();
+    this.hasCamera = false;
+    this.userMovedCamera = false;
+    this.notify();
   }
 
   /** Stops playing for good: the player is being replaced. */
@@ -151,10 +221,28 @@ export class TrackPlayer {
     if (this.isPlaying) this.map.camera.cancelFlight();
   }
 
-  private chasePosition(): ImmersiveMapCameraPosition {
+  /** Puts the player at a distance, and the recorded time at the time the track got there. */
+  private setDistance(distance: number): void {
+    this.distance = Math.min(Math.max(distance, 0), this.route.length);
+    this.elapsed = this.route.elapsedAt(this.distance);
+  }
+
+  /** The heading the view looks along at the place: the way ahead, or north from above. */
+  private targetHeading(): number {
+    return this.view === "chase" ? this.cameraPath.headingAt(this.distance) : 0;
+  }
+
+  /** The camera's angles and zoom set to the view's at once, for a jump or a flight. */
+  private aimAtView(): void {
+    this.heading = this.targetHeading();
+    this.zoom = VIEWS[this.view].zoom;
+    this.pitch = VIEWS[this.view].pitch;
+  }
+
+  private cameraPosition(): ImmersiveMapCameraPosition {
     const at = this.cameraPath.at(this.distance);
     // The map's bearing turns the map: a heading up the screen is minus the heading.
-    return ImmersiveMapCameraPosition.make(at.latitude, at.longitude, CHASE_ZOOM, -this.heading, CHASE_PITCH);
+    return ImmersiveMapCameraPosition.make(at.latitude, at.longitude, this.zoom, -this.heading, this.pitch);
   }
 
   /** Moves the camera along the way, one frame at a time, until the end or a pause. */
@@ -174,9 +262,13 @@ export class TrackPlayer {
     } else {
       this.setDistance(this.distance + seconds * BASE_SPEED * this.pace.multiple);
     }
-    const target = this.cameraPath.headingAt(this.distance);
-    this.heading += angleDifference(this.heading, target) * (1 - 0.5 ** (seconds / TURN_HALF_LIFE));
-    this.map.camera.jump(this.chasePosition());
+    const turn = 1 - 0.5 ** (seconds / TURN_HALF_LIFE);
+    const settle = 1 - 0.5 ** (seconds / VIEW_HALF_LIFE);
+    const view = VIEWS[this.view];
+    this.heading += angleDifference(this.heading, this.targetHeading()) * turn;
+    this.zoom += (view.zoom - this.zoom) * settle;
+    this.pitch += (view.pitch - this.pitch) * settle;
+    this.map.camera.jump(this.cameraPosition());
     this.moveMarker();
     if (this.distance >= this.route.length) {
       this.stop();

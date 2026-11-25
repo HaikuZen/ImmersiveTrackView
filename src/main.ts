@@ -16,7 +16,7 @@ const degrees = Math.PI / 180;
 /** The bird's-eye view over a whole track: tilted enough to show the relief, not so much the far end shrinks away. */
 const BIRD_VIEW_PITCH = 40 * degrees;
 /** Tilting shows the near half larger than from above: this much farther out keeps it on screen. */
-const BIRD_VIEW_ZOOM_OUT = 0.4;
+const BIRD_VIEW_ZOOM_OUT = 0.6;
 let loads = 0;
 
 function showFatalError(text: string): void {
@@ -56,16 +56,20 @@ map.onFrame(() => {
 });
 
 /**
- * The screen the track has to fit in: all of it but the side panel, which
- * stands on the right on a wide screen and across the top on a narrow one.
+ * The screen the track has to fit in: all of it but the panels. The track
+ * goes beside the side panel or below it, whichever leaves it more room (beside
+ * on a wide screen, below on a tall one), and above the player bar.
  */
 function freeViewport(): Viewport {
   const side = document.getElementById("side")!.getBoundingClientRect();
   const { innerWidth: width, innerHeight: height } = window;
   const bar = document.getElementById("player")!;
   const bottom = bar.hidden ? 0 : height - bar.getBoundingClientRect().top;
-  const inset = side.width > width / 2 ? { top: side.bottom, bottom } : { right: width - side.left, bottom };
-  return { width, height, inset, padding: 48 };
+  const beside = (side.left - 0) * (height - bottom);
+  const below = width * Math.max(0, height - bottom - side.bottom);
+  const inset = below > beside ? { top: side.bottom, bottom } : { right: width - side.left, bottom };
+  // Room for the pins, which stand out beyond the track, and for the tilt, which widens the near side.
+  return { width, height, inset, padding: 64 };
 }
 
 let player: TrackPlayer | null = null;
@@ -78,14 +82,21 @@ const playerBar = new PlayerBar(document.getElementById("player")!, {
   onSeek: (distance) => player?.seek(distance),
   onPace: (pace) => player?.setPace(pace),
   onOverview: () => {
-    player?.pause();
+    player?.releaseCamera();
     flyToOverview(2.5);
   },
+  onView: (view) => player?.setView(view),
+  onPlayFromHere: () => player?.playFromHere(),
 });
 
 const profile = new ElevationProfile(document.getElementById("profile") as HTMLCanvasElement, document.getElementById("profile-tip")!, {
   onSeek: (distance) => player?.seek(distance),
   onHover: (distance) => showHoverPin(map, distance === null || route === null ? null : route.pointAt(distance)),
+});
+
+// A tap on the track: the player goes to the place tapped (the camera with it, if the player has it).
+map.onLayerTap((event) => {
+  if (event.layer.source === "track" && route !== null) player?.seek(route.nearestDistance(event.coordinate));
 });
 
 /** The bird's-eye view over the whole track, in the part of the screen the panels leave free. */
