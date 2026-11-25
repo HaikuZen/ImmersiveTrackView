@@ -1,7 +1,10 @@
 import { CameraFlightOptions, ImmersiveMap, ImmersiveMapCameraPosition, ImmersiveMapSettings } from "@artembobkin/immersive-map";
 import { showTrack as drawTrack } from "./map/track-layer.ts";
+import { TrackPlayer } from "./player/track-player.ts";
 import { type Viewport, fitBounds } from "./track/fit-bounds.ts";
+import { CameraPath, Route } from "./track/route.ts";
 import { type Track, trackStats } from "./track/track.ts";
+import { PlayerBar } from "./ui/player-bar.ts";
 import { renderStats } from "./ui/stats-panel.ts";
 import { installTrackLoader } from "./ui/track-loader.ts";
 
@@ -58,22 +61,48 @@ map.onFrame(() => {
 function freeViewport(): Viewport {
   const side = document.getElementById("side")!.getBoundingClientRect();
   const { innerWidth: width, innerHeight: height } = window;
-  const inset = side.width > width / 2 ? { top: side.bottom } : { right: width - side.left };
+  const bar = document.getElementById("player")!;
+  const bottom = bar.hidden ? 0 : height - bar.getBoundingClientRect().top;
+  const inset = side.width > width / 2 ? { top: side.bottom, bottom } : { right: width - side.left, bottom };
   return { width, height, inset, padding: 48 };
+}
+
+let player: TrackPlayer | null = null;
+let shownBounds: ReturnType<typeof trackStats>["bounds"] | null = null;
+
+const playerBar = new PlayerBar(document.getElementById("player")!, {
+  onPlay: () => player?.play(),
+  onPause: () => player?.pause(),
+  onSeek: (distance) => player?.seek(distance),
+  onSpeed: (speed) => player?.setSpeed(speed),
+  onOverview: () => {
+    player?.pause();
+    flyToOverview(2.5);
+  },
+});
+
+/** The bird's-eye view over the whole track, in the part of the screen the panels leave free. */
+function flyToOverview(duration: number): void {
+  if (shownBounds === null) return;
+  const fitted = fitBounds(shownBounds, freeViewport());
+  const birdView = ImmersiveMapCameraPosition.make(fitted.latitude, fitted.longitude, fitted.zoom - BIRD_VIEW_ZOOM_OUT, 0, BIRD_VIEW_PITCH);
+  map.camera.fly(birdView, CameraFlightOptions.make(duration, "automatic", "overviewFirst"));
 }
 
 function showTrack(track: Track, fileName: string): void {
   showMessage(null);
   const numbers = trackStats(track);
   renderStats(stats, track, numbers, fileName);
+  player?.dispose();
   drawTrack(map, track, `${++loads}:${fileName}`);
-  // The panel has its new size once it has been laid out.
-  requestAnimationFrame(() => {
-    const fitted = fitBounds(numbers.bounds, freeViewport());
-    const birdView = ImmersiveMapCameraPosition.make(fitted.latitude, fitted.longitude, fitted.zoom - BIRD_VIEW_ZOOM_OUT, 0, BIRD_VIEW_PITCH);
-    map.camera.fly(birdView, CameraFlightOptions.make(4, "automatic", "overviewFirst"));
-  });
-  Object.assign(window, { track, trackStats: numbers });
+  const route = new Route(track);
+  player = new TrackPlayer(map, route, new CameraPath(route), (state) => playerBar.update(state));
+  playerBar.show(route);
+  playerBar.update(player.state);
+  shownBounds = numbers.bounds;
+  // The panels have their new sizes once they have been laid out.
+  requestAnimationFrame(() => flyToOverview(4));
+  Object.assign(window, { track, trackStats: numbers, player, route });
 }
 
 installTrackLoader({

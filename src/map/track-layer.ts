@@ -10,14 +10,16 @@ const LINE_LAYER = "track-line";
 const LINE_COLOR: [number, number, number, number] = [1, 0.55, 0.1, 1];
 const OUTLINE_COLOR: [number, number, number, number] = [0.12, 0.1, 0.08, 1];
 
-/** Pin ids: the start and the end, then the waypoints from WAYPOINT_PIN_ID up. */
+/** Pin ids: the start, the end, the player's marker, then the waypoints from WAYPOINT_PIN_ID up. */
 const START_PIN_ID = 1;
 const END_PIN_ID = 2;
+export const MARKER_PIN_ID = 3;
 const WAYPOINT_PIN_ID = 100;
 
 const START_COLOR = "rgb(46, 160, 67)";
 const END_COLOR = "rgb(207, 45, 45)";
 const WAYPOINT_COLOR = "rgb(46, 51, 61)";
+const MARKER_COLOR = "rgb(37, 99, 235)";
 
 /** A round picture: a disc of `color` with a white glyph drawn by `glyph` in a unit square. */
 function markerImage(color: string, glyph: (context: OffscreenCanvasRenderingContext2D) => void, size = 128): OffscreenCanvas {
@@ -55,6 +57,14 @@ const endImage = () =>
     }
   });
 
+/** A white dot: where the player is. */
+const markerDot = () =>
+  markerImage(MARKER_COLOR, (context) => {
+    context.beginPath();
+    context.arc(0.5, 0.5, 0.42, 0, 2 * Math.PI);
+    context.fill();
+  });
+
 /**
  * Draws `track`, taking the place of the one before. `identity` names this
  * load of it: a new one makes the map read the source again.
@@ -78,6 +88,8 @@ export function showTrack(map: ImmersiveMap, track: Track, identity: string): vo
   const pins = [
     ImmersiveMapPin.make({ id: START_PIN_ID, coordinate: first, image: startImage(), drawPriority: 2 }),
     ImmersiveMapPin.make({ id: END_PIN_ID, coordinate: last, image: endImage(), drawPriority: 1 }),
+    // The player moves it; it starts on the start, and draws over everything.
+    ImmersiveMapPin.make({ id: MARKER_PIN_ID, coordinate: first, image: markerDot(), drawPriority: 3, screenSizeScale: 0.8 }),
     ...track.waypoints.map((waypoint, index) =>
       ImmersiveMapPin.make({ id: WAYPOINT_PIN_ID + index, coordinate: waypoint, image: PinImageFactory.number(index + 1, 128, WAYPOINT_COLOR) }),
     ),
