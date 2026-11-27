@@ -38,11 +38,7 @@ try {
     container: document.getElementById("map")!,
     settings: ImmersiveMapSettings.default
       // The relief raises hiking tracks' mountains in the bird's-eye view.
-      .groundRelief({ isEnabled: true })
-      // The published 0.2.2 defaults to -0.6, which turns the map against the
-      // fingers on a touch screen (ImmersiveMapWeb PR #2 fixes the default).
-      // Drop this once a release has the fix.
-      .cameraSettings({ rotationGestureSensitivity: 0.6 }),
+      .groundRelief({ isEnabled: true }),
     // The Dolomites, until a track is loaded.
     camera: { center: [11.8468, 46.5405], zoom: 11, bearing: 0, pitch: 50 * degrees },
   });
