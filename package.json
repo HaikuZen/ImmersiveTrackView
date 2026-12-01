@@ -15,7 +15,7 @@
     "smoke": "playwright test"
   },
   "dependencies": {
-    "@artembobkin/immersive-map": "^0.2.4"
+    "@artembobkin/immersive-map": "^0.3.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

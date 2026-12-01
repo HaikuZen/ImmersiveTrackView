@@ -6,8 +6,8 @@ const track = fileURLToPath(new URL("../fixtures/synthetic-sella-loop.gpx", impo
 /** The player's state and the camera's, as the page exposes them for the tests. */
 const state = (page: import("@playwright/test").Page) =>
   page.evaluate(() => {
-    const scope = window as unknown as { player: { state: { distance: number; isPlaying: boolean } }; map: { view: { zoom: number; pitch: number } } };
-    return { ...scope.player.state, zoom: scope.map.view.zoom, pitch: scope.map.view.pitch };
+    const scope = window as unknown as { player: { state: { distance: number; isPlaying: boolean; isViewAdjusted: boolean } }; map: { view: { zoom: number; pitch: number; bearing: number } } };
+    return { ...scope.player.state, zoom: scope.map.view.zoom, pitch: scope.map.view.pitch, bearing: scope.map.view.bearing };
   });
 
 test("loads a GPX file, flies over it and plays it from the street", async ({ page }) => {
@@ -43,6 +43,21 @@ test("loads a GPX file, flies over it and plays it from the street", async ({ pa
   await page.waitForTimeout(1000);
   expect((await state(page)).isPlaying).toBe(true);
   expect((await state(page)).distance).toBeGreaterThan(zoomed.distance);
+
+  // A right-button drag turns and tilts while the camera is driven along: the
+  // route plays on, and the view keeps the user's turn and tilt after it.
+  const beforeLook = await state(page);
+  await page.mouse.move(640, 400);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(820, 300, { steps: 12 });
+  await page.mouse.up({ button: "right" });
+  await page.waitForTimeout(1000);
+  const looked = await state(page);
+  expect(looked.isPlaying).toBe(true);
+  expect(looked.isViewAdjusted).toBe(true);
+  expect(looked.distance).toBeGreaterThan(beforeLook.distance);
+  const turned = Math.abs(Math.atan2(Math.sin(looked.bearing - beforeLook.bearing), Math.cos(looked.bearing - beforeLook.bearing)));
+  expect(turned + Math.abs(looked.pitch - beforeLook.pitch)).toBeGreaterThan(0.3);
 
   // A drag peeks away from the track: the route plays on.
   await page.mouse.move(640, 300);

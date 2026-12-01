@@ -54,8 +54,6 @@ const MAXIMUM_FRAME_TIME = 0.1;
 const PAN_DISTANCE = 10;
 /** After a peek, how the camera glides back onto the track: it closes half the gap in this many seconds. */
 const RETURN_HALF_LIFE = 0.35;
-/** After a turn or a tilt ends, how long the library's easing of it runs on, in milliseconds: the player leaves it the angles meanwhile. */
-const LOOK_SETTLE = 700;
 
 export interface PlayerState {
   /** Metres from the start. */
@@ -97,21 +95,14 @@ export class TrackPlayer {
   /** What the player last put the camera at, to tell the user's gestures from it. */
   private lastSet: { zoom: number; pitch: number; bearing: number } | null = null;
   private readonly listening = new AbortController();
-  /** The pointers down on the map: where each started, and whether it is a mouse's turn or tilt (right button, or Alt). */
-  private readonly pointers = new Map<number, { x: number; y: number; looks: boolean }>();
+  /** The pointers down on the map, each by where it started. */
+  private readonly pointers = new Map<number, { x: number; y: number }>();
   /**
    * Whether the gesture under way is a look: it has had two pointers, or a
    * mouse's turn or tilt. It stays one until every pointer has lifted, so the
    * finger left down when a pinch's other one lifts first is not a pan.
    */
   private gestureLooks = false;
-  /**
-   * Until when the user is turning or tilting, in performance.now()
-   * milliseconds. The library eases those toward a target over a few frames,
-   * an animation a jump would cancel: meanwhile the player moves only the
-   * camera's centre and leaves it the angles.
-   */
-  private lookingUntil = 0;
   /**
    * Whether the user is dragging the map while it plays: a peek. The camera
    * stays where the drag puts it while the route plays on; when the drag
@@ -163,12 +154,9 @@ export class TrackPlayer {
       "pointerdown",
       (event) => {
         const looks = event.pointerType === "mouse" && (event.button !== 0 || event.altKey);
-        this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, looks });
+        this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
         // A turn or tilt with the mouse, or a second finger: a look, not a pan, for the rest of the gesture.
-        if (looks || this.pointers.size >= 2) {
-          this.gestureLooks = true;
-          this.lookingUntil = Infinity;
-        }
+        if (looks || this.pointers.size >= 2) this.gestureLooks = true;
       },
       options,
     );
@@ -186,9 +174,6 @@ export class TrackPlayer {
       if (this.pointers.size === 0) {
         this.gestureLooks = false;
         if (this.isPeeking) this.endPeek();
-      }
-      if (this.lookingUntil === Infinity && ![...this.pointers.values()].some((pointer) => pointer.looks) && this.pointers.size < 2) {
-        this.lookingUntil = performance.now() + LOOK_SETTLE;
       }
     };
     container.addEventListener("pointerup", lift, options);
@@ -368,11 +353,16 @@ export class TrackPlayer {
     return ImmersiveMapCameraPosition.make(at.latitude, at.longitude, this.zoom, -this.heading, this.pitch);
   }
 
-  /** Puts the camera at the player's place, and remembers it to tell the user's gestures from it next frame. */
+  /**
+   * Puts the camera at the player's place, and remembers it to tell the
+   * user's gestures from it next frame. A turn, tilt or zoom under way, or
+   * the library's easing after one, keeps the user's value for that part of
+   * the camera (`yieldsToGestures`), and the next frame takes it in.
+   */
   private placeCamera(): void {
     const position = this.cameraPosition();
-    this.map.camera.jump(position);
-    // Read back: the camera may clamp what it is given, which is not a gesture.
+    this.map.camera.jump(position, { yieldsToGestures: true });
+    // Read back: the camera may clamp what it is given, and a gesture may keep its own part of it.
     const view = this.map.view;
     this.lastSet = { zoom: view.zoom, pitch: view.pitch, bearing: view.bearing };
   }
@@ -409,17 +399,6 @@ export class TrackPlayer {
     const back = 0.5 ** (seconds / RETURN_HALF_LIFE);
     this.centerOffset = { latitude: this.centerOffset.latitude * back, longitude: this.centerOffset.longitude * back };
     this.adoptGestures();
-    if (time < this.lookingUntil) {
-      // The user is turning or tilting: only the centre moves on, and the angles are theirs.
-      const at = this.cameraCenter();
-      this.map.view = { center: [at.longitude, at.latitude] };
-      const view = this.map.view;
-      this.lastSet = { zoom: view.zoom, pitch: view.pitch, bearing: view.bearing };
-      this.moveMarker();
-      this.notify();
-      this.frame = requestAnimationFrame(this.step);
-      return;
-    }
     const turn = 1 - 0.5 ** (seconds / TURN_HALF_LIFE);
     this.heading += angleDifference(this.heading, this.targetHeading()) * turn;
     if (!this.isViewAdjusted) {
