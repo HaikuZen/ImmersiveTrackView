@@ -4,12 +4,15 @@ import { TrackPlayer } from "./player/track-player.ts";
 import { type Viewport, fitBounds } from "./track/fit-bounds.ts";
 import { CameraPath, Route } from "./track/route.ts";
 import { type Track, trackStats } from "./track/track.ts";
+import { installAbout } from "./ui/about.ts";
 import { ElevationProfile } from "./ui/elevation-profile.ts";
 import { PlayerBar } from "./ui/player-bar.ts";
 import { renderStats } from "./ui/stats-panel.ts";
 import { lastFile, rememberFile } from "./ui/last-file.ts";
 import { RouteRecorder, recordingType, saveVideo } from "./ui/route-recorder.ts";
 import { installTrackLoader, loadGpxText } from "./ui/track-loader.ts";
+
+installAbout(document.getElementById("about-open") as HTMLButtonElement, document.getElementById("about") as HTMLDialogElement);
 
 const hud = document.getElementById("hud")!;
 const message = document.getElementById("message")!;

@@ -15,6 +15,7 @@ The GPX file never leaves the browser.
 - **Night** switches to the map's night style.
 - **Record** plays the route from the marker and saves a video of the map, MP4 where the browser writes it and WebM otherwise. The map's credit line is drawn into the video, as the data's licences ask.
 - The last file opened is kept in the browser, to **reopen** it with one press.
+- **About** shows the app's version and the map library's, and the credits of the map's data.
 
 ## Running it
 

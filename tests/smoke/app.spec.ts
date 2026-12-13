@@ -86,3 +86,16 @@ test("says why a file that is not GPX cannot be read", async ({ page }) => {
   await page.setInputFiles("input[type=file]", { name: "route.kml", mimeType: "application/xml", buffer: Buffer.from('<kml xmlns="http://www.opengis.net/kml/2.2"/>') });
   await expect(page.locator("#message")).toHaveText("route.kml: The file is XML, but not GPX.");
 });
+
+test("the About box shows the versions and the credits, and closes", async ({ page }) => {
+  await page.goto("/");
+  await page.click("#about-open");
+  await expect(page.locator("#about")).toBeVisible();
+  await expect(page.locator("#about-version")).toHaveText(/^Version \d+\.\d+\.\d+ · ImmersiveMap \d+\.\d+\.\d+$/);
+  await expect(page.locator("#about")).toContainText("OpenStreetMap contributors");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#about")).toBeHidden();
+  await page.click("#about-open");
+  await page.click("#about-close");
+  await expect(page.locator("#about")).toBeHidden();
+});
