@@ -1,4 +1,4 @@
-import { CameraFlightOptions, ImmersiveMap, ImmersiveMapCameraPosition, ImmersiveMapSettings } from "@artembobkin/immersive-map";
+import { CameraFlightOptions, ImmersiveMap, ImmersiveMapCameraPosition, ImmersiveMapSettings, dayStyleFile, nightStyleFile } from "@artembobkin/immersive-map";
 import { showTrack as drawTrack, showHoverPin } from "./map/track-layer.ts";
 import { TrackPlayer } from "./player/track-player.ts";
 import { type Viewport, fitBounds } from "./track/fit-bounds.ts";
@@ -35,13 +35,21 @@ function showMessage(text: string | null): void {
   message.hidden = text === null;
 }
 
+/**
+ * The day and the night: the two style files the library ships, each the
+ * whole of the map's settings, with the relief raised over either, as it
+ * raises hiking tracks' mountains in the bird's-eye view.
+ */
+const styles = {
+  day: ImmersiveMapSettings.fromStyleFile(dayStyleFile).groundRelief({ isEnabled: true }),
+  night: ImmersiveMapSettings.fromStyleFile(nightStyleFile).groundRelief({ isEnabled: true }),
+};
+
 let map: ImmersiveMap;
 try {
   map = await ImmersiveMap.create({
     container: document.getElementById("map")!,
-    settings: ImmersiveMapSettings.default
-      // The relief raises hiking tracks' mountains in the bird's-eye view.
-      .groundRelief({ isEnabled: true }),
+    settings: styles.day,
     // The Dolomites, until a track is loaded.
     camera: { center: [11.8468, 46.5405], zoom: 11, bearing: 0, pitch: 50 * degrees },
   });
@@ -82,29 +90,29 @@ const nightButton = document.getElementById("night") as HTMLButtonElement;
 const reopenButton = document.getElementById("reopen") as HTMLButtonElement;
 
 /**
- * Night: the library's night palette and air; again for the day. A change
- * of style rebuilds the map's GPU side and loads its tiles again, which on a
- * tablet takes about ten seconds: meanwhile the button says so and waits, as
- * a second press would only start the rebuild over.
+ * Night: the library's night style file; again for the day's. Until the
+ * map has drawn the new file with nothing left on its way, the button says
+ * so and waits, as a second press would only start the change over. Since
+ * 0.15 that is the first frame after the change.
  */
 nightButton.addEventListener("click", () => {
   if (nightButton.disabled) return;
   const isNight = nightButton.getAttribute("aria-pressed") !== "true";
-  map.settings = map.settings.night(isNight);
+  map.settings = isNight ? styles.night : styles.day;
   nightButton.setAttribute("aria-pressed", String(isNight));
   nightButton.disabled = true;
   nightButton.textContent = isNight ? "☾ Switching to night…" : "☀ Switching to day…";
-  const started = performance.now();
   const done = () => {
     stopListening();
     clearTimeout(giveUp);
     nightButton.disabled = false;
     nightButton.textContent = isNight ? "☀ Day" : "☾ Night";
   };
-  // Settled: a frame with no tiles, terrain, layers or models still on their way.
+  // Settled: a frame of the new settings (the setter applies them at once)
+  // with no tiles, terrain, layers or models still on their way.
   const stopListening = map.onFrame((frame) => {
     const pending = frame.loadingTiles + frame.pendingTerrainTiles + frame.pendingLayerMeshes + frame.pendingSceneModelMeshes;
-    if (performance.now() - started > 300 && frame.renderedTiles > 0 && pending === 0) done();
+    if (frame.renderedTiles > 0 && pending === 0) done();
   });
   // A map that never settles (no network) still gets its button back.
   const giveUp = setTimeout(done, 30_000);
