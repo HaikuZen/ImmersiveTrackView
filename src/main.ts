@@ -36,13 +36,22 @@ function showMessage(text: string | null): void {
 }
 
 /**
- * The day and the night: the two style files the library ships, each the
- * whole of the map's settings, with the relief raised over either, as it
- * raises hiking tracks' mountains in the bird's-eye view.
+ * A style file's settings as the app wants them: the relief raised, as it
+ * raises hiking tracks' mountains in the bird's-eye view, and the tilt drag
+ * the way Google Maps has it (fingers or mouse pulled up tilt the map, down
+ * levels it), at the file's own speed.
  */
+function appSettings(styleFile: typeof dayStyleFile): ImmersiveMapSettings {
+  const settings = ImmersiveMapSettings.fromStyleFile(styleFile);
+  return settings
+    .groundRelief({ isEnabled: true })
+    .tiltGestureSensitivity(-Math.abs(settings.camera.tiltGestureSensitivity));
+}
+
+/** The day and the night: the two style files the library ships, each the whole of the map's settings. */
 const styles = {
-  day: ImmersiveMapSettings.fromStyleFile(dayStyleFile).groundRelief({ isEnabled: true }),
-  night: ImmersiveMapSettings.fromStyleFile(nightStyleFile).groundRelief({ isEnabled: true }),
+  day: appSettings(dayStyleFile),
+  night: appSettings(nightStyleFile),
 };
 
 let map: ImmersiveMap;
