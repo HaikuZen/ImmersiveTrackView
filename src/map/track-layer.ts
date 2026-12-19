@@ -1,7 +1,7 @@
 // The track on the map: the line, and pins at the start, the end and the waypoints.
 
 import { ImmersiveMapPin, PinImageFactory, type ImmersiveMap } from "@artembobkin/immersive-map";
-import type { Track } from "../track/track.ts";
+import { lineIdentity, type Track } from "../track/track.ts";
 
 const SOURCE = "track";
 /** A dark edge under the line, so it reads on snow, forest and asphalt alike. */
@@ -91,13 +91,11 @@ export function showHoverPin(map: ImmersiveMap, coordinate: { latitude: number; 
   }
 }
 
-/**
- * Draws `track`, taking the place of the one before. `identity` names this
- * load of it: a new one makes the map read the source again.
- */
-export function showTrack(map: ImmersiveMap, track: Track, identity: string): void {
+/** Draws `track`, taking the place of the one before. */
+export function showTrack(map: ImmersiveMap, track: Track): void {
   map.layers.register(SOURCE, {
-    identity,
+    // Named by its points: the map's disk cache keeps a line under its name.
+    identity: lineIdentity(track),
     polylines: track.segments.map((segment, index) => ({
       id: index + 1,
       coordinates: segment.map((point) => ({ latitude: point.latitude, longitude: point.longitude })),

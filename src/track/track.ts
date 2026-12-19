@@ -135,3 +135,30 @@ export function trackStats(track: Track): TrackStats {
     pointCount,
   };
 }
+
+/**
+ * A name for the line `track` draws, from its points alone: the same points
+ * always give the same name, other points (almost surely) another. The map
+ * keeps a line's shapes on disk under its name between visits, so a name
+ * from the file's name would show an old file's line for a new file of the
+ * same name ("track.gpx" is common).
+ */
+export function lineIdentity(track: Track): string {
+  // Two FNV-1a hashes with different seeds, over every point to a micro-degree.
+  let a = 0x811c9dc5;
+  let b = 0x01000193 ^ 0x9e3779b9;
+  const add = (value: number) => {
+    a = Math.imul(a ^ value, 0x01000193);
+    b = Math.imul(b ^ value, 0x5bd1e995);
+    b ^= b >>> 15;
+  };
+  for (const segment of track.segments) {
+    add(segment.length);
+    for (const point of segment) {
+      add(Math.round(point.latitude * 1e6));
+      add(Math.round(point.longitude * 1e6));
+    }
+  }
+  const hex = (n: number) => (n >>> 0).toString(16).padStart(8, "0");
+  return `track:${hex(a)}${hex(b)}`;
+}

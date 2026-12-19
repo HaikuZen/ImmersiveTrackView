@@ -22,7 +22,6 @@ const degrees = Math.PI / 180;
 const BIRD_VIEW_PITCH = 40 * degrees;
 /** Tilting shows the near half larger than from above: this much farther out keeps it on screen. */
 const BIRD_VIEW_ZOOM_OUT = 0.6;
-let loads = 0;
 
 function showFatalError(text: string): void {
   const error = document.getElementById("error")!;
@@ -183,7 +182,7 @@ function showTrack(track: Track, fileName: string): void {
   const numbers = trackStats(track);
   renderStats(stats, track, numbers, fileName);
   player?.dispose();
-  drawTrack(map, track, `${++loads}:${fileName}`);
+  drawTrack(map, track);
   route = new Route(track);
   if (recorder.isRecording) void stopRecording();
   trackFileName = fileName;
