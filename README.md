@@ -13,7 +13,7 @@ The GPX file never leaves the browser.
 - **Explore while it plays:** no gesture pauses it. Turn, tilt and zoom to look around (two fingers, the right mouse button or Alt, the wheel; drag up to tilt and down to level, as in Google Maps): the camera keeps your framing and moves on along the track, until you pick Chase or Overhead again. Drag the map to peek away from the track: the camera stays where you hold it while the marker moves on, and glides back when you let go. A tap on the track goes there.
 - **Explore while paused:** the camera is yours; "Play from here" carries on from the track's point nearest the middle of the screen.
 - **Night** switches to the map's night style.
-- **Record** plays the route from the marker and saves a video of the map, MP4 where the browser writes it and WebM otherwise. The map's credit line is drawn into the video, as the data's licences ask.
+- **Record** makes a video of the route from the marker to the end, at the pace and in the view chosen (a zoom or turn set before pressing it included), and saves it as MP4. The library renders it off screen frame by frame, each frame with its tiles in, so the video has no stutters or gaps however fast the device is; the button shows the progress and a second press cancels. The map's credits are drawn into the video, as the data's licences ask. In a browser without WebCodecs it records the screen while the route plays instead (MP4 or WebM).
 - The last file opened is kept in the browser, to **reopen** it with one press.
 - **About** shows the app's version and the map library's, and the credits of the map's data.
 

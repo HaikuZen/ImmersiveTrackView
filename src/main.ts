@@ -10,6 +10,7 @@ import { PlayerBar } from "./ui/player-bar.ts";
 import { renderStats } from "./ui/stats-panel.ts";
 import { lastFile, rememberFile } from "./ui/last-file.ts";
 import { RouteRecorder, recordingType, saveVideo } from "./ui/route-recorder.ts";
+import { RouteVideoExporter, canExportRouteVideo, videoSize } from "./ui/route-video.ts";
 import { installTrackLoader, loadGpxText } from "./ui/track-loader.ts";
 
 installAbout(document.getElementById("about-open") as HTMLButtonElement, document.getElementById("about") as HTMLDialogElement);
@@ -93,6 +94,8 @@ let player: TrackPlayer | null = null;
 let route: Route | null = null;
 let trackFileName = "";
 const recorder = new RouteRecorder(map.canvas, document.getElementById("map")!, (listener) => map.onFrame(listener));
+/** The video made offline where the browser can (`route-video.ts`); the screen recorded where not. */
+const exporter = canExportRouteVideo() ? new RouteVideoExporter(map) : null;
 const recordButton = document.getElementById("record") as HTMLButtonElement;
 const nightButton = document.getElementById("night") as HTMLButtonElement;
 const reopenButton = document.getElementById("reopen") as HTMLButtonElement;
@@ -126,6 +129,29 @@ nightButton.addEventListener("click", () => {
   const giveUp = setTimeout(done, 30_000);
 });
 
+/** The offline video of the route from the marker to the end: the button shows its progress, and a second press cancels it. */
+async function exportVideo(): Promise<void> {
+  const plan = player?.routeVideo() ?? null;
+  if (exporter === null || plan === null) return;
+  const name = trackFileName;
+  showMessage(null);
+  recordButton.setAttribute("aria-pressed", "true");
+  recordButton.textContent = "■ Cancel · preparing";
+  try {
+    const video = await exporter.export(plan, videoSize(map.canvas.clientWidth, map.canvas.clientHeight), (progress) => {
+      if (!exporter.isExporting) return;
+      const percent = Math.floor(progress.fractionCompleted * 100);
+      recordButton.textContent = progress.phase === "preparing" ? "■ Cancel · preparing" : progress.phase === "finishing" ? "■ Cancel · finishing" : `■ Cancel · ${percent}%`;
+    });
+    if (video !== null && video.size > 0) saveVideo(video, name);
+  } catch (error) {
+    showMessage(`The video could not be made: ${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    recordButton.setAttribute("aria-pressed", "false");
+    recordButton.textContent = "● Record";
+  }
+}
+
 /** Recording plays the route from the marker and stops with it: at the end, a pause, or a second press. */
 async function stopRecording(): Promise<void> {
   recordButton.setAttribute("aria-pressed", "false");
@@ -134,6 +160,11 @@ async function stopRecording(): Promise<void> {
   if (video !== null && video.size > 0) saveVideo(video, trackFileName);
 }
 recordButton.addEventListener("click", () => {
+  if (exporter !== null) {
+    if (exporter.isExporting) exporter.cancel();
+    else void exportVideo();
+    return;
+  }
   if (recorder.isRecording) {
     player?.pause();
     void stopRecording();
@@ -185,13 +216,15 @@ function showTrack(track: Track, fileName: string): void {
   drawTrack(map, track);
   route = new Route(track);
   if (recorder.isRecording) void stopRecording();
+  if (exporter?.isExporting) exporter.cancel();
   trackFileName = fileName;
   player = new TrackPlayer(map, route, new CameraPath(route), (state) => {
     playerBar.update(state);
     profile.setPosition(state.distance);
     if (recorder.isRecording && !state.isPlaying) void stopRecording();
   }, document.getElementById("map")!);
-  recordButton.hidden = recordingType() === null;
+  recordButton.hidden = exporter === null && recordingType() === null;
+  recordButton.title = exporter !== null ? "Make a video of the route from the marker to the end, at the pace and in the view chosen" : "Play the route from the marker and save it as a video";
   playerBar.show(route);
   profile.show(route);
   playerBar.update(player.state);

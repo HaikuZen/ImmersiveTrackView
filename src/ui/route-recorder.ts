@@ -1,12 +1,8 @@
-// A video of the route as it plays: the map's canvas recorded in real time
-// with the browser's MediaRecorder, as MP4 where the browser writes it and
-// WebM otherwise.
-//
-// The library's ImmersiveMapTourVideoRecorder records a camera tour, flights
-// between fixed shots, each eased in and out: a route cut into shots would
-// surge and stop at every one, and it cannot follow the player's camera,
-// which is driven frame by frame. Recording the canvas keeps exactly what the
-// screen shows. The pins are drawn by the map, so they are in it; the HTML
+// A video of the route as it plays, where the browser has no WebCodecs for
+// the offline video (`route-video.ts`): the map's canvas recorded in real
+// time with the browser's MediaRecorder, as MP4 where the browser writes it
+// and WebM otherwise. It keeps exactly what the screen shows, stalls
+// included. The pins are drawn by the map, so they are in it; the HTML
 // panels are not.
 //
 // The data's licences ask for their credit wherever the map is shown, a

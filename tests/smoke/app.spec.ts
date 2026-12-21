@@ -99,3 +99,33 @@ test("the About box shows the versions and the credits, and closes", async ({ pa
   await page.click("#about-close");
   await expect(page.locator("#about")).toBeHidden();
 });
+
+test("makes the video of the route from the marker to the end, offline", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await expect(page.locator("#hud")).not.toHaveText("starting…", { timeout: 30_000 });
+  const canExport = await page.evaluate(() => typeof VideoEncoder !== "undefined");
+  test.skip(!canExport, "this browser has no WebCodecs");
+  await page.setInputFiles("input[type=file]", track);
+  await expect(page.locator("#record")).toBeVisible();
+  // The last ten minutes of the track at 300×: two seconds of video.
+  await page.selectOption("#speed", "recorded:300");
+  await page.evaluate(() => {
+    const scope = window as unknown as { player: { seek(distance: number): void }; route: { duration: number; distanceAtElapsed(seconds: number): number } };
+    scope.player.seek(scope.route.distanceAtElapsed(scope.route.duration - 600));
+  });
+  const downloading = page.waitForEvent("download", { timeout: 80_000 });
+  await page.click("#record");
+  await expect(page.locator("#record")).toHaveText(/Cancel/);
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("synthetic-sella-loop.mp4");
+  const path = await download.path();
+  const { statSync, readFileSync } = await import("node:fs");
+  expect(statSync(path).size).toBeGreaterThan(20_000);
+  // An MP4: its first box is the file type.
+  expect(readFileSync(path).subarray(4, 8).toString("ascii")).toBe("ftyp");
+  await expect(page.locator("#record")).toHaveText("● Record");
+  await expect(page.locator("#message")).toBeHidden();
+  expect(errors).toEqual([]);
+});
